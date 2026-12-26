@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Landmark Finder – Search any landmark or identify one from a photo</title>
 <!-- Helps Google show and describe the site in search results -->
-<meta name="description" content="Free landmark finder: search any famous landmark by name, or upload a photo you took, to see what it is, a short description, and exactly where it is on the map.">
+<meta name="description" content="Free landmark finder: search any famous landmark by name, or take a photo of one, to see what it is, a short description, and exactly where it is on the map.">
 <link rel="canonical" href="https://landmarkfinder.github.io/">
 <meta property="og:title" content="Landmark Finder">
 <meta property="og:description" content="Search any landmark by name or photo to see what it is and where it is.">
@@ -33,6 +33,7 @@
     }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body {
     margin: 0; background: var(--bg); color: var(--ink);
     font-family: var(--body); font-size: 16px; line-height: 1.55;
@@ -54,14 +55,15 @@
     border-radius: 8px; border: 1px solid var(--accent);
     background: var(--accent); color: var(--accent-ink);
   }
-  .photo-btn { background: transparent; color: var(--accent); }
+  .photo-btn, button.outline { background: transparent; color: var(--accent); }
   button:disabled { opacity: .5; cursor: wait; }
   input:focus-visible, button:focus-visible, .photo-btn:focus-within { outline: 2px solid var(--stamp); outline-offset: 2px; }
-  #photo { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .file { position: absolute; width: 1px; height: 1px; opacity: 0; }
   .or, .hint { color: var(--muted); font-size: .9rem; }
+  .hint { margin: 0; }
 
   .card { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-  .card img { display: block; width: 100%; max-height: 320px; object-fit: cover; }
+  .card > img { display: block; width: 100%; max-height: 320px; object-fit: cover; }
   .card-body { padding: 22px; display: grid; gap: 14px; }
   .tag { font-family: var(--mono); font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; color: var(--stamp); }
   .card h2 { font-family: var(--display); font-weight: 400; font-size: 1.8rem; line-height: 1.15; margin: 0; }
@@ -74,6 +76,18 @@
   .error { color: var(--stamp); }
   .nearby { display: flex; flex-wrap: wrap; gap: 6px; }
   .nearby button { padding: 6px 12px; font-size: .9rem; font-weight: 500; background: transparent; color: var(--accent); }
+  .guide { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; }
+  .card a.map-btn { padding: 12px 18px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); text-decoration: none; }
+  .card a.map-btn:focus-visible { outline: 2px solid var(--stamp); outline-offset: 2px; }
+  .guide-now { display: flex; gap: 14px; align-items: center; }
+  .guide-now svg { flex: none; width: 52px; height: 52px; color: var(--accent); }
+  .guide-text { font-family: var(--display); font-size: 1.3rem; line-height: 1.2; }
+  .guide-note { color: var(--muted); font-size: .9rem; }
+  .matches { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin-top: 8px; }
+  .matches button { display: flex; flex-direction: column; gap: 6px; padding: 8px; text-align: left; font-size: .9rem; font-weight: 500; line-height: 1.3; background: transparent; color: var(--ink); border-color: var(--line); }
+  .matches button[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .matches .pic { height: 90px; width: 100%; border-radius: 5px; object-fit: cover; background: var(--bg); display: grid; place-items: center; color: var(--muted); font-size: .8rem; }
+  .matches small { color: var(--muted); }
   footer { color: var(--muted); font-size: .8rem; text-align: center; }
   footer a { color: inherit; }
 </style>
@@ -82,7 +96,7 @@
 <main>
   <header class="intro">
     <h1>Landmark Finder</h1>
-    <p>Type the name of a landmark, or upload a photo you took there. You'll get a short description and where it is.</p>
+    <p>Type the name of a landmark, take a photo of it, or find landmarks near you. You'll get a short description and where it is.</p>
   </header>
 
   <section class="tools">
@@ -93,11 +107,13 @@
     <div class="row">
       <span class="or">or</span>
       <label class="photo-btn">
-        Take or upload a photo
-        <input id="photo" type="file" accept="image/*" capture="environment">
+        Take a photo
+        <input id="photo-take" class="file" type="file" accept="image/*" capture="environment">
       </label>
+      <button id="near-btn" class="outline" type="button">Landmarks near me</button>
     </div>
-    <p class="hint">Photos work by reading the location your phone saved in the picture, then finding the landmarks at that spot. Turn on location for your camera app.</p>
+    <p class="hint">Photos work by reading the location your phone saved in the picture, then finding the landmarks at that spot. Turn on location for your camera app. If a photo you just took has no location, the site asks to use where you are now.</p>
+    <p class="hint">"Landmarks near me" doesn't need a photo. Your browser asks before sharing your location, and only an approximate spot is sent to Wikipedia to search around you. This site doesn't save it.</p>
   </section>
 
   <section id="result" class="card" aria-live="polite">
@@ -106,14 +122,32 @@
       <span class="tag" id="result-tag">Example</span>
       <h2 id="result-name">Eiffel Tower</h2>
       <p id="result-desc">The Eiffel Tower is a wrought-iron lattice tower on the Champ de Mars in Paris, France. It is named after the engineer Gustave Eiffel, whose company designed and built the tower from 1887 to 1889.</p>
+      <div class="guide" id="guide" aria-live="off" hidden>
+        <div class="guide-now">
+          <svg id="guide-arrow" viewBox="0 0 48 48" aria-hidden="true" hidden><path d="M24 4 L38 42 L24 34 L10 42 Z" fill="currentColor"/></svg>
+          <div>
+            <div class="guide-text" id="guide-text" role="status"></div>
+            <div class="guide-note" id="guide-note"></div>
+          </div>
+        </div>
+        <div class="row">
+          <a class="map-btn" id="google-link" target="_blank" rel="noopener">Open in Google Maps</a>
+          <a class="map-btn" id="apple-link" target="_blank" rel="noopener">Open in Apple Maps</a>
+          <button id="point-btn" class="outline" type="button">Point me there</button>
+        </div>
+      </div>
       <dl class="facts" id="facts">
         <dt>Location</dt><dd id="result-place">Paris, France</dd>
         <dt>Coordinates</dt><dd id="result-coords" class="coords">48.8584° N, 2.2945° E</dd>
         <dt>Links</dt><dd><a id="result-map" href="https://www.google.com/maps/search/?api=1&query=48.8584,2.2945" target="_blank" rel="noopener">Map</a> · <a id="result-wiki" href="https://en.wikipedia.org/wiki/Eiffel_Tower" target="_blank" rel="noopener">Wikipedia</a></dd>
       </dl>
       <div id="nearby-box" hidden>
-        <span class="tag">Also near this spot</span>
+        <span class="tag" id="nearby-title">Also near this spot</span>
         <div class="nearby" id="nearby"></div>
+      </div>
+      <div id="match-box" hidden>
+        <span class="tag">Which one matches your photo?</span>
+        <div class="matches" id="matches"></div>
       </div>
     </div>
   </section>
@@ -125,7 +159,7 @@
   const WIKI = "https://en.wikipedia.org/w/api.php?format=json&origin=*&";
 
   const $ = (id) => document.getElementById(id);
-  const form = $("search-form"), queryBox = $("query"), searchBtn = $("search-btn"), photoInput = $("photo");
+  const form = $("search-form"), queryBox = $("query"), searchBtn = $("search-btn"), photoInput = $("photo-take"), nearBtn = $("near-btn");
 
   // ---------- Talking to Wikipedia ----------
 
@@ -171,6 +205,7 @@
     $("result-desc").className = isError ? "error" : "";
     $("facts").hidden = true;
     $("nearby-box").hidden = true;
+    $("match-box").hidden = true;
   }
 
   async function showPage(page, label) {
@@ -205,13 +240,14 @@
     }
   }
 
-  function setBusy(busy) { searchBtn.disabled = busy; photoInput.disabled = busy; }
+  function setBusy(busy) { searchBtn.disabled = busy; photoInput.disabled = busy; nearBtn.disabled = busy; }
 
   // ---------- 1) Search by name ----------
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const name = queryBox.value.trim();
     if (!name) return;
+    stopNearMe();
     $("result-img").hidden = true;
     delete $("result-img").dataset.userPhoto;
     showMessage("Searching…", "Looking up " + name + " on Wikipedia.");
@@ -225,10 +261,71 @@
   });
 
   // ---------- 2) Find landmarks from a photo's location ----------
+
+  // A photo was just taken but has no location inside: search around where the visitor is standing,
+  // going wider until something turns up, then let them pick the landmark that matches their photo.
+  async function matchFromHere() {
+    showMessage("Finding you…", "Your photo has no location saved in it. If your browser asks to use where you are now, choose Allow.");
+    let here;
+    try { here = await getMyLocation(); }
+    catch {
+      showMessage("Location needed", "Your photo has no location saved in it, and your current location isn't available. Allow location for this site and try again, or type the landmark's name above.", true);
+      $("result-tag").textContent = "Location needed";
+      return;
+    }
+    showMessage("Searching around you…", "Looking on Wikipedia, starting close by and going wider.");
+    const places = await landmarksAroundMe(here.latitude, here.longitude, [500, 1500, 5000, 10000], 4);
+    if (!places.length) {
+      showMessage("Nothing nearby", "Wikipedia has no landmarks within 10 km of you. Try typing a name above.", true);
+      return;
+    }
+    // Wikipedia's own pictures, so the visitor can compare. The list still works without them.
+    let pages = {};
+    try {
+      const url = WIKI + "action=query&prop=pageimages&pithumbsize=250&pilimit=50&pageids=" + places.map((p) => p.pageid).join("|");
+      pages = (await (await fetch(url)).json()).query.pages;
+    } catch {}
+    const box = $("matches");
+    box.innerHTML = "";
+    places.forEach((p) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("aria-pressed", "false");
+      const thumb = pages[p.pageid] && pages[p.pageid].thumbnail;
+      const pic = document.createElement(thumb ? "img" : "div");
+      pic.className = "pic";
+      if (thumb) { pic.src = thumb.source; pic.alt = ""; pic.loading = "lazy"; } else pic.textContent = "No picture";
+      const name = document.createElement("span");
+      name.textContent = p.title;
+      const far = document.createElement("small");
+      far.textContent = niceDistance(p.meters) + " away";
+      b.append(pic, name, far);
+      b.onclick = async () => {
+        if (searchBtn.disabled) return;
+        setBusy(true);
+        try {
+          const page = await getPage("pageids=" + p.pageid);
+          box.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+          $("result").scrollIntoView({ behavior: "smooth", block: "start" });
+          await showPage(page, "Your pick");
+        } catch {
+          showMessage("Connection problem", "Couldn't reach Wikipedia. Check your internet connection and try again.", true);
+        }
+        $("match-box").hidden = false;
+        setBusy(false);
+      };
+      box.appendChild(b);
+    });
+    showMessage("Landmarks around you", "Tap the one that looks like your photo. Closest is first.");
+    $("result-tag").textContent = "Your photo";
+    $("match-box").hidden = false;
+  }
+
   photoInput.addEventListener("change", async () => {
     const file = photoInput.files[0];
     photoInput.value = "";
     if (!file) return;
+    stopNearMe();
 
     const img = $("result-img");
     img.src = URL.createObjectURL(file);
@@ -240,7 +337,10 @@
 
     try {
       const gps = await exifr.gps(file).catch(() => null);
-      if (!gps || gps.latitude == null) {
+      const justTaken = Date.now() - file.lastModified < 10 * 60 * 1000;
+      if ((!gps || gps.latitude == null) && justTaken) {
+        await matchFromHere();
+      } else if (!gps || gps.latitude == null) {
         showMessage("No location in this photo",
           "This photo doesn't include where it was taken. Many apps remove it when sharing. Try the original photo from your camera, or type the landmark's name above.", true);
       } else {
@@ -259,11 +359,220 @@
             b.onclick = async () => { await showPage(await getPage("pageids=" + p.pageid), "Near your photo"); $("nearby-box").hidden = false; };
             box.appendChild(b);
           });
+          $("nearby-title").textContent = "Also near this spot";
           $("nearby-box").hidden = places.length < 2;
         }
       }
     } catch {
       showMessage("Connection problem", "Couldn't reach Wikipedia. Check your internet connection and try again.", true);
+    }
+    setBusy(false);
+  });
+
+  // ---------- 3) Landmarks near me (uses the device's location, no photo needed) ----------
+
+  // Ask the browser for the visitor's location. The browser shows its own Allow / Block question.
+  function getMyLocation() {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) return reject({ code: 2 });
+      navigator.geolocation.getCurrentPosition((pos) => resolve(pos.coords), reject,
+        { timeout: 15000, maximumAge: 60000 });
+    });
+  }
+
+  // Straight-line distance between two points, in meters
+  function metersBetween(lat1, lng1, lat2, lng2) {
+    const rad = Math.PI / 180;
+    const h = Math.sin((lat2 - lat1) * rad / 2) ** 2 +
+      Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin((lng2 - lng1) * rad / 2) ** 2;
+    return 12742000 * Math.asin(Math.sqrt(Math.min(1, h)));
+  }
+
+  // Miles for visitors with US English, kilometers for everyone else
+  function niceDistance(m) {
+    if (navigator.language === "en-US") {
+      const miles = m / 1609.34;
+      return miles < 0.1 ? "under 0.1 mi" : miles.toFixed(1) + " mi";
+    }
+    return m < 1000 ? Math.max(10, Math.round(m / 10) * 10) + " m" : (m / 1000).toFixed(1) + " km";
+  }
+
+  // Search close by first, then wider, until there are enough places to choose from
+  async function landmarksAroundMe(lat, lng, radii = [1500, 5000, 10000], enough = 6) {
+    const NOT_LANDMARKS = /^(country|state|adm|city|event)/;   // whole towns and regions, and one-off events
+    const NOT_PLACES = /constituency|\bdistrict$|bombings?\b|\battacks?\b|shootings?\b|\bmurders?\b|\briots?\b|\belections?\b/i;
+    // Round to about 100 m so the exact position never leaves the device
+    const spot = lat.toFixed(3) + "|" + lng.toFixed(3);
+    let places = [];
+    for (const radius of radii) {
+      const url = WIKI + "action=query&list=geosearch&gsprop=type&gslimit=50&gsradius=" + radius + "&gscoord=" + spot;
+      const data = await (await fetch(url)).json();
+      if (!data.query) throw new Error("Wikipedia search failed");
+      places = data.query.geosearch.filter((p) => !NOT_LANDMARKS.test(p.type || "") && !NOT_PLACES.test(p.title));
+      if (places.length >= enough) break;
+    }
+    places.forEach((p) => { p.meters = metersBetween(lat, lng, p.lat, p.lon); });
+    return places.sort((a, b) => a.meters - b.meters).slice(0, 15);
+  }
+
+  // ---------- Left, right, ahead, behind, or right here ----------
+  let me = null;            // latest position: { lat, lng, accuracy }
+  let target = null;        // the landmark being pointed to
+  let heading = null;       // which way the phone faces: 0 = north, 90 = east
+  let watchId = null, compassOn = false, compassTimer = null;
+
+  // Compass direction from one point to another, in degrees
+  function bearingTo(lat1, lng1, lat2, lng2) {
+    const rad = Math.PI / 180, d = (lng2 - lng1) * rad;
+    const y = Math.sin(d) * Math.cos(lat2 * rad);
+    const x = Math.cos(lat1 * rad) * Math.sin(lat2 * rad) - Math.sin(lat1 * rad) * Math.cos(lat2 * rad) * Math.cos(d);
+    return (Math.atan2(y, x) / rad + 360) % 360;
+  }
+
+  function updateGuide() {
+    if (!target || !me) return;
+    const m = metersBetween(me.lat, me.lng, target.lat, target.lon);
+    const bearing = bearingTo(me.lat, me.lng, target.lat, target.lon);
+    const arrow = $("guide-arrow");
+    let text, note = niceDistance(m) + " away";
+    arrow.toggleAttribute("hidden", true);
+
+    if (me.accuracy <= 100 && m <= Math.max(30, Math.min(me.accuracy, 60))) {
+      text = "You're right here";
+      note = "You're standing at or very close to it.";
+    } else if (heading !== null) {
+      const turn = ((bearing - heading + 540) % 360) - 180;   // minus = left, plus = right
+      text = Math.abs(turn) <= 30 ? "Straight ahead" : Math.abs(turn) >= 150 ? "Behind you" : turn < 0 ? "On your left" : "On your right";
+      arrow.toggleAttribute("hidden", false);
+      arrow.style.transform = "rotate(" + turn.toFixed(0) + "deg)";
+    } else {
+      const names = ["North", "North-east", "East", "South-east", "South", "South-west", "West", "North-west"];
+      text = names[Math.round(bearing / 45) % 8] + " of you";
+      if (compassOn === "missing") note += ". This device has no compass, so it can't tell left from right.";
+      if (compassOn === "blocked") note += ". Motion access is blocked, so it can't tell left from right.";
+    }
+    if (me.accuracy > 100) note += ". Your location is only rough right now, so this may be off.";
+    if ($("guide-text").textContent !== text) $("guide-text").textContent = text;
+    if ($("guide-note").textContent !== note) $("guide-note").textContent = note;
+  }
+
+  // Work out which way the phone faces, whether it's held flat or upright
+  function onTurn(event) {
+    let h = null;
+    if (typeof event.webkitCompassHeading === "number") {
+      h = event.webkitCompassHeading;                          // iPhone
+    } else if (event.absolute && event.alpha !== null) {       // Android
+      const rad = Math.PI / 180;
+      const a = event.alpha * rad, b = (event.beta || 0) * rad, g = (event.gamma || 0) * rad;
+      const east = -Math.cos(b) * Math.sin(a) - Math.cos(a) * Math.sin(g) - Math.sin(a) * Math.sin(b) * Math.cos(g);
+      const north = Math.cos(b) * Math.cos(a) - Math.sin(a) * Math.sin(g) + Math.cos(a) * Math.sin(b) * Math.cos(g);
+      h = Math.atan2(east, north) / rad;
+    }
+    if (h === null || !isFinite(h) || h === undefined) return;
+    const screenTurn = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+    heading = (h + screenTurn + 720) % 360;
+    compassOn = "on";
+    $("point-btn").hidden = true;
+    updateGuide();
+  }
+
+  $("point-btn").addEventListener("click", async () => {
+    const Turn = window.DeviceOrientationEvent;
+    // iPhones and newer browsers ask permission first, and only straight after a tap (true = real compass direction)
+    if (Turn && Turn.requestPermission) {
+      const answer = await Turn.requestPermission(true).catch(() => "denied");
+      if (answer !== "granted") { compassOn = "blocked"; updateGuide(); return; }
+    }
+    if (!target) return;
+    window.addEventListener("ondeviceorientationabsolute" in window ? "deviceorientationabsolute" : "deviceorientation", onTurn);
+    clearTimeout(compassTimer);
+    compassTimer = setTimeout(() => {
+      if (heading === null && target) { compassOn = "missing"; $("point-btn").hidden = true; updateGuide(); }
+    }, 2500);
+  });
+
+  function startGuide(p) {
+    target = p;
+    // Directions from wherever they are. On a phone these open the maps app if it's installed.
+    $("google-link").href = "https://www.google.com/maps/dir/?api=1&destination=" + p.lat + "," + p.lon;
+    $("apple-link").href = "https://maps.apple.com/?daddr=" + p.lat + "," + p.lon;
+    // Apple Maps doesn't open in every browser on other devices, so only offer it on iPhone, iPad and Mac
+    $("apple-link").hidden = !/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+    $("guide").hidden = false;
+    updateGuide();
+    if (watchId === null) {            // keep up as the visitor walks
+      watchId = navigator.geolocation.watchPosition((pos) => {
+        me = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy };
+        updateGuide();
+      }, () => {}, { enableHighAccuracy: true, maximumAge: 5000 });
+    }
+  }
+
+  // Switch off location and compass when the visitor does something else
+  function stopNearMe() {
+    if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+    window.removeEventListener("deviceorientationabsolute", onTurn);
+    window.removeEventListener("deviceorientation", onTurn);
+    clearTimeout(compassTimer);
+    watchId = target = heading = null;
+    compassOn = false;
+    $("point-btn").hidden = false;
+    $("guide").hidden = true;
+  }
+
+  nearBtn.addEventListener("click", async () => {
+    stopNearMe();
+    const img = $("result-img");
+    img.hidden = true;
+    delete img.dataset.userPhoto;
+    showMessage("Finding you…", "If your browser asks to use your location, choose Allow.");
+    setBusy(true);
+    try {
+      const here = await getMyLocation();
+      me = { lat: here.latitude, lng: here.longitude, accuracy: here.accuracy };
+      showMessage("Looking around…", "Finding landmarks near you.");
+      const places = await landmarksAroundMe(me.lat, me.lng);
+      if (!places.length) {
+        showMessage("Nothing nearby", "Wikipedia has no landmarks within 10 km of you. Try typing a name above.", true);
+      } else {
+        showMessage("Landmarks near you", places.length === 1 ? "Found 1 place. Tap it to get directions and learn more." : "The " + places.length + " closest places on Wikipedia. Tap one to get directions and learn more.");
+        $("result-tag").textContent = "Near you";
+        const box = $("nearby");
+        box.innerHTML = "";
+        const choose = async (p) => {
+          if (nearBtn.disabled) return;          // still loading the last one
+          setBusy(true);
+          try {
+            const page = await getPage("pageids=" + p.pageid);
+            img.hidden = true;
+            startGuide(p);
+            await showPage(page, "Near you");
+          } catch {
+            showMessage("Connection problem", "Couldn't reach Wikipedia. Check your internet connection and try again.", true);
+          }
+          $("nearby-box").hidden = false;
+          $("result").scrollIntoView({ behavior: "smooth", block: "start" });
+          setBusy(false);
+        };
+        places.forEach((p) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.textContent = p.title + " (" + niceDistance(p.meters) + ")";
+          b.onclick = () => choose(p);
+          box.appendChild(b);
+        });
+        $("nearby-title").textContent = "Closest first";
+        $("nearby-box").hidden = false;
+      }
+    } catch (err) {
+      if (err && err.code === 1) {
+        showMessage("Location is blocked", "Your browser or device isn't sharing your location with this site. Allow location for this site in your browser settings, then try again, or type a name above.", true);
+      } else if (err && (err.code === 2 || err.code === 3)) {
+        showMessage("Couldn't find your location", "Check that location is turned on for your device, then try again, or type a name above.", true);
+      } else {
+        showMessage("Connection problem", "Couldn't reach Wikipedia. Check your internet connection and try again.", true);
+      }
+      if (err && err.code) $("result-tag").textContent = "Location needed";
     }
     setBusy(false);
   });
